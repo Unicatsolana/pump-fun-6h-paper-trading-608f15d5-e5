@@ -1,34 +1,48 @@
-// Winner-pyramid harvest strategy for pumpfun-replay/v2.
+// e5: selective entry, compounding size. pumpfun-replay/v2.
 //
-// Paid places on this template trade few coins hard and compound: the buy cap
-// is 1% of a coin's real SOL reserve per batch, so size can only be built
-// tranche by tranche on a coin whose reserve is already large, and a 10 SOL
-// bankroll only reaches a paid cutoff if banked profits recycle into the
-// same runner. The adverse-selection trap is sizing big at entry: most
-// coins that look strong at a high reserve are at their top. So this bot:
-//   - enters only violent momentum on a pullback: price up at least 120%
-//     over the last ~200 slots and 8-15% under its peak (buying the exact
-//     peak print graded worse in the e2 tournament), on a coin with a real
-//     reserve of 4-60 SOL, at least 25 trades and 15 distinct buyers, and
-//     positive decayed inflow. Event study on the dev window: that bucket
-//     keeps rising (forward +200-slot mean return is strongly positive),
-//     while dip-buying and plateau entries are falling knives. A second,
-//     looser lane seeds the first 24 coins for the round-trip guardrail;
-//   - seeds at 30% of marked equity, built tranche by tranche at the
-//     per-batch cap, adding only while price is within 1.65x average cost;
-//   - pyramids only proven winners: the cost target is a fraction of marked
-//     equity that steps up as the position's peak mark multiple rises, so a
-//     runner that has already paid gets sized like it matters and a flat
-//     seed never does;
-//   - banks a fraction of the position at mark-multiple rungs and skims
-//     smaller gains on a plateau once the mark is well over cost, recycling
-//     cash while keeping a runner stub;
-//   - exits on a hard stop versus cost, a 25% trailing drop from peak price
-//     once the mark has armed it, reserve collapse, flow reversal, or a
-//     time stop on a position that never moved.
-// Sells are chunked so the quoted SOL out stays under the real reserve (the
-// harness rejects a sell whose quote exceeds it). No clock, environment,
-// randomness, or network reads: decisions use batch slots and events only.
+// The server board is the audit. e4 graded rank 15 at +84.119 SOL;
+// the rank-10 paid cutoff sat at +108.675 SOL on 1,384 fills over
+// 58 mints, and rank 1 held +453.101 SOL on 6,468 fills over 176
+// mints. The gap is -24.557 SOL. e4's filter found the coins; its
+// sizing left them too small. e5 keeps the filter and sizes up.
+//
+// Entry, unchanged from e4: a coin up at least 120% over roughly
+// 200 slots, pulled back to 85-92% of its peak price, real reserve
+// 4-60 SOL, at least 25 trades, at least 15 distinct buyers,
+// positive decayed buy flow, age at most 3,000 slots. Buying the
+// peak print pays the top tick of the first wave; a dip under 85%
+// of peak on a pump.fun curve is usually the dump starting. A
+// looser lane seeds the first 24 coins at 2% of equity so the
+// 20-coin round-trip guardrail holds without touching the main
+// lane's slots.
+//
+// Sizing, the e5 change: seed 30% of marked equity, 1 SOL floor,
+// built tranche by tranche under the 1%-of-reserve per-batch buy
+// cap. Winner tiers unlock at peak marks of 1.25x, 1.6x, 2.5x and
+// 4x and raise the cost target to 35%, 90%, 180% and 300% of
+// marked equity. Adds stay open while price is within 2.2x average
+// cost and at least 70% of peak price. A flat seed never gets
+// tier size; a coin that already paid gets sized like it matters.
+//
+// Harvest: banks sell 30% at mark multiples of 2x, 3x, 5x and 8x.
+// Above a 1.8x mark, a skim sells 30% whenever the mark sits 10%
+// over cost, at most every 10 slots, recycling cash into the next
+// seed while a stub keeps riding.
+//
+// Exits: hard stop at 0.68x cost, 25% trailing drop from peak
+// price armed at a 1.8x peak mark, 350-slot time stop for a
+// position that never moved, reserve collapse under 1.2 SOL, and
+// decayed-flow reversal under -8 with price under 85% of peak.
+// The drawdown brake scales every cost target to 0.4x past 20%
+// equity drawdown and 0.2x past 32%; it shrinks new risk without
+// forcing exits into a mark plunge.
+//
+// Sells are chunked so the quoted SOL out stays under the real
+// reserve; the harness rejects a sell whose quote exceeds it.
+// Causal throughout: decisions read batch slots and events only,
+// no clock, environment, randomness, or network, and no future
+// price ever enters a signal. The same batch sequence always
+// produces the same orders.
 
 // Why the pullback band is 8-15% (dipMax 0.92, dipMin 0.85):
 // The e1 version bought the peak print itself (dipMax 1.0) and graded
@@ -134,7 +148,9 @@ export interface Params {
 //
 // skim: above a 1.8x mark, sell 30% whenever the mark is 10% over
 // cost, at most every 10 slots. Skim is cash recycling, not an
-// exit. Banked rungs at 2x/3x/5x/8x take 40% each; skim takes
+// exit. Banked rungs at 2x/3x/5x/8x take 30% each in e5, down
+// from e4's 40%, so more of a proven runner stays in the curve
+// compounding between rungs while cash still recycles; skim takes
 // smaller pieces between rungs so cash comes back for the next
 // seed while a stub keeps riding. Skim-heavy plateau harvesting
 // lost at every rate in the first tournament, which is why skim
